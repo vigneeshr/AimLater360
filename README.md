@@ -1,4 +1,4 @@
-# AimLater
+# AimLater360
 
 *Shoot first. Aim later.*
 
@@ -31,8 +31,8 @@ You need [Python 3.10+](https://www.python.org/) and [FFmpeg](https://ffmpeg.org
 It was developed and tested on Windows; macOS and Linux are untested.
 
 ```
-git clone https://github.com/vigneeshr/AimLater.git
-cd AimLater
+git clone https://github.com/vigneeshr/AimLater360.git
+cd AimLater360
 pip install -r requirements.txt
 ```
 
@@ -58,8 +58,8 @@ Make a folder (the *library*) and **copy** the camera's `Camera01` folder into i
 ```
 my-library/
   Camera01/          your .insv, .lrv and .mp4 files (only ever read)
-  classification/    made by AimLater: the clip list and your tags
-  Working/           made by AimLater: previews, projects and Reels/ with the finished videos
+  classification/    made by AimLater360: the clip list and your tags
+  Working/           made by AimLater360: previews, projects and Reels/ with the finished videos
 ```
 
 Then, with `my-library` replaced by your folder:

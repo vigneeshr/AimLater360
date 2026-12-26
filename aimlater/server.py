@@ -146,5 +146,5 @@ class H(BaseHTTPRequestHandler):
 
 def serve(port=8360):
     srv = ThreadingHTTPServer(("127.0.0.1", port), H)
-    print(f"AimLater review UI: http://127.0.0.1:{port}/   (Ctrl+C to stop)", flush=True)
+    print(f"AimLater360 review UI: http://127.0.0.1:{port}/   (Ctrl+C to stop)", flush=True)
     srv.serve_forever()

@@ -1,4 +1,4 @@
-"""AimLater command line.  python aim.py <command> ...   (see README.md)"""
+"""AimLater360 command line.  python aim.py <command> ...   (see README.md)"""
 import argparse, json, os, shutil, sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -196,7 +196,7 @@ def cmd_serve(a):
 
 
 def main():
-    ap = argparse.ArgumentParser(prog="aim", description="AimLater - code-driven 360 video editing",
+    ap = argparse.ArgumentParser(prog="aim", description="AimLater360 - code-driven 360 video editing",
                                  epilog="--library FOLDER (anywhere on the line) picks the folder that holds your Camera01, Camera02 ... folders")
     sub = ap.add_subparsers(dest="cmd", required=True)
 

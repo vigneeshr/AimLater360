@@ -1,9 +1,9 @@
 ---
 name: edit-360
-description: Edit 360° (Insta360 .insv) footage into finished videos/reels with the AimLater toolkit. Use when the user asks to make, cut or edit a video/reel from their 360 camera footage, find footage of something in the camera folder, reframe 360 video to 16:9 or 9:16, or track a subject in 360 video.
+description: Edit 360° (Insta360 .insv) footage into finished videos/reels with the AimLater360 toolkit. Use when the user asks to make, cut or edit a video/reel from their 360 camera footage, find footage of something in the camera folder, reframe 360 video to 16:9 or 9:16, or track a subject in 360 video.
 ---
 
-# edit-360 — agent workflow for the AimLater toolkit
+# edit-360 — agent workflow for the AimLater360 toolkit
 
 The toolkit is this repository. The *library* is the user's folder that contains `Camera01/` (ask for it if you don't know it).
 Run commands as `python aim.py --library "<library>" <command>`. Read `README.md` once for the command reference.

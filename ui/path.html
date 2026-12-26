@@ -471,7 +471,7 @@ function exportJSON(){
   const samples=[]; for(let i=0;i<N;i++){ const t=T0+i*STEP, f=followAt(t);
     samples.push({t:+t.toFixed(2), yaw:+(f.yaw+smoothed.dy[i]).toFixed(2), pitch:+clampP(f.pitch+smoothed.dp[i]).toFixed(2), fov:+smoothed.fov[i].toFixed(1),
       turn_from_subject:+(smoothed.dy[i]-360*Math.round(smoothed.dy[i]/360)).toFixed(1), recorded:!isNaN(path.dy[i])}); }
-  return JSON.stringify({clip:DATA.clip, in:T0, out:T1, coords:'AimLater levelled equirect (stab 1.5 s): yaw 0 = front lens, + = right; pitch + = up; fov across the longer side',
+  return JSON.stringify({clip:DATA.clip, in:T0, out:T1, coords:'AimLater360 levelled equirect (stab 1.5 s): yaw 0 = front lens, + = right; pitch + = up; fov across the longer side',
     smoothing_s:+$('smooth').value, made:new Date().toISOString(), samples}, null, 1);
 }
 $('saveBtn').onclick=async()=>{ if(draft&&!confirm('The drawn path is not recorded yet. Save without it?')) return;
