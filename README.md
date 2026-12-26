@@ -31,8 +31,8 @@ You need [Python 3.10+](https://www.python.org/) and [FFmpeg](https://ffmpeg.org
 It was developed and tested on Windows; macOS and Linux are untested.
 
 ```
-git clone https://github.com/vigneeshr/aimlater.git
-cd aimlater
+git clone https://github.com/vigneeshr/AimLater.git
+cd AimLater
 pip install -r requirements.txt
 ```
 
