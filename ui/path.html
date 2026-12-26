@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>360 Camera Path</title>
+<style>
+:root{--bg:#121316;--panel:#1b1d22;--line:#2c2f36;--ink:#e9e7e2;--mute:#9a9ca3;--sub:#ff4f8b;--self:#4fc3ff;--cam:#ffc94a;--rec:#ff3b30}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,Segoe UI,sans-serif}
+header{padding:12px 20px;border-bottom:1px solid var(--line);display:flex;gap:16px;align-items:baseline;flex-wrap:wrap}
+header h1{font-size:17px;margin:0;font-weight:600}
+header span{color:var(--mute);font-size:13px}
+main{display:flex;gap:20px;padding:16px 20px;flex-wrap:wrap;align-items:flex-start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px}
+.card h2{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin:0 0 8px;font-weight:600}
+#planetWrap{position:relative;width:min(560px,92vw);aspect-ratio:1}
+#planetWrap canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:50%;touch-action:none}
+#planetOv{cursor:crosshair}
+#planetOv.drawing{cursor:cell}
+#drawBtn.on{background:#38e1c8;color:#111;border-color:#38e1c8;font-weight:600}
+button:disabled{opacity:.4;cursor:default}
+#prevWrap{position:relative;width:315px;aspect-ratio:9/16}
+#preview{width:100%;height:100%;border-radius:8px;cursor:grab;touch-action:none;background:#000}
+#preview:active{cursor:grabbing}
+#recBadge{position:absolute;top:10px;left:10px;background:var(--rec);color:#fff;font-weight:700;font-size:12px;padding:3px 8px;border-radius:4px;display:none}
+.legend{max-width:min(560px,92vw);display:flex;gap:14px;font-size:12px;color:var(--mute);margin-top:8px;flex-wrap:wrap}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+#side{flex:1;min-width:300px;display:flex;flex-direction:column;gap:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button{background:#2a2d35;color:var(--ink);border:1px solid #3a3e48;border-radius:6px;padding:7px 12px;font:inherit;cursor:pointer}
+button:hover{background:#343843}
+button.primary{background:var(--cam);color:#1a1a1a;border-color:var(--cam);font-weight:600}
+button.rec{background:var(--rec);border-color:var(--rec);color:#fff;font-weight:600}
+button.on{outline:2px solid var(--cam)}
+select,input[type=number]{background:#2a2d35;color:var(--ink);border:1px solid #3a3e48;border-radius:6px;padding:6px;font:inherit}
+input[type=number]{width:60px}
+label{color:var(--mute);font-size:13px}
+#timeline{width:100%;height:150px;display:block;cursor:pointer;border-radius:6px;background:#0e0f12}
+#readout{font:12px ui-monospace,Consolas,monospace;color:var(--mute)}
+#help{font-size:13px;color:var(--mute)}
+#help b{color:var(--ink);font-weight:600}
+#loadBanner{display:none;background:#3a2a10;border:1px solid #6b4a14;padding:10px;border-radius:8px}
+kbd{background:#2a2d35;border:1px solid #3a3e48;border-radius:4px;padding:0 5px;font-size:12px}
+</style>
+</head>
+<body>
+<header><h1>360 Camera Path</h1><span id="clipInfo"></span><a id="backLink" style="color:#4fc3ff">Back to the review page</a></header>
+<main>
+  <div class="card">
+    <h2>Globe: the whole 360 sphere</h2>
+    <div id="planetWrap"><canvas id="planet"></canvas><canvas id="planetOv"></canvas></div>
+    <div class="legend">
+      <span><span class="dot" style="background:var(--sub)"></span>Subject (the shot's own path)</span>
+      <span><span class="dot" style="background:var(--self)"></span>Selfie side (approx.)</span>
+      <span><span class="dot" style="background:var(--cam)"></span>Camera aim + frame outline</span>
+      <span><span class="dot" style="background:#38e1c8"></span>Drawn path (not saved yet)</span>
+      <span>Centre = ground · ring = horizon · edge = sky</span>
+    </div>
+  </div>
+  <div class="card">
+    <h2>What the video will show</h2>
+    <div id="prevWrap"><canvas id="preview"></canvas><div id="recBadge">● REC</div></div>
+  </div>
+  <div id="side">
+    <div id="loadBanner">The video could not be read directly. <button id="pickBtn">Choose the 360 video file…</button>
+      <input type="file" id="filePick" accept="video/*" hidden></div>
+    <div class="card">
+      <h2>Playback & recording</h2>
+      <div class="row">
+        <button id="playBtn" class="primary">▶ Play</button>
+        <button id="recBtn" class="rec">● Record</button>
+        <label>Speed <select id="rate"><option value="0.25">0.25×</option><option value="0.5" selected>0.5×</option><option value="1">1×</option></select></label>
+        <label>Zoom (fov) <input type="number" id="fov" min="50" max="150" step="1" value="100"></label>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label>Steering is</label>
+        <button id="modeRel" class="on">relative to subject</button>
+        <button id="modeAbs">fixed to the place</button>
+        <button id="backSub">Back to subject (F)</button>
+      </div>
+    </div>
+    <div class="card" id="drawCard">
+      <h2>Draw a path on the globe</h2>
+      <div class="row">
+        <button id="drawBtn">✏ Draw on globe</button>
+        <label>Starts at <input type="number" id="dStart" min="0" step="0.5" value="8"> s</label>
+        <button id="dHere">Use playhead</button>
+        <label>lasts <input type="number" id="dDur" min="1" max="30" step="0.5" value="8"> s</label>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label><input type="checkbox" id="dReturn" checked> Come back to the subject at the end</label>
+        <label>Line <select id="dSmooth"><option value="gentle">close to my drawing</option><option value="smooth" selected>smooth</option><option value="extra">extra smooth</option></select></label>
+        <label>Ease <select id="dEase"><option value="smooth" selected>smooth start &amp; stop</option><option value="linear">constant speed</option></select></label>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button id="dPreview" class="primary" disabled>▶ Preview path</button>
+        <button id="dCommit" class="rec" disabled>● Record this path</button>
+        <button id="dDiscard" disabled>✕ Discard</button>
+        <span id="dMsg" style="color:var(--mute);font-size:12px"></span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Timeline · how far the camera is turned away from the subject</h2>
+      <canvas id="timeline"></canvas>
+      <div id="readout"></div>
+    </div>
+    <div class="card">
+      <h2>Quick moves (from the playhead)</h2>
+      <div class="row">
+        <button data-preset="swing">Swing to selfie side and back</button>
+        <button data-preset="orbitR">Full circle →</button>
+        <button data-preset="orbitL">Full circle ←</button>
+        <button data-preset="look">Look up at the place</button>
+        <label>over <input type="number" id="presetDur" min="2" max="20" step="0.5" value="6"> s</label>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label title="Applies to hand-steered recording only; drawn paths are already smooth">Smoothing (hand-steered) <input type="number" id="smooth" min="0" max="3" step="0.1" value="0.8"> s</label>
+        <button id="clearRange">Clear recorded path</button>
+        <button id="undoBtn">Undo</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Save</h2>
+      <div class="row">
+        <button id="saveBtn" class="primary">Save to project</button>
+        <button id="exportBtn">Download JSON</button>
+        <button id="copyBtn">Copy JSON</button>
+        <span id="saveMsg" style="color:var(--mute);font-size:12px"></span>
+      </div>
+    </div>
+    <div class="card" id="help">
+      <h2>How to use</h2>
+      <b>Draw a path</b> (<kbd>D</kbd>): press ✏ Draw on globe, then trace the route on the globe in one stroke. The camera glides from where it is now, along your line, and back to the subject if that box is ticked. Press ▶ Preview path to watch it. Change the start, the length or the ease, or redraw, until it feels right. Then press ● Record this path to save it.<br>
+      <b>Steer</b>: drag on the globe to point the camera anywhere, or drag the preview like a phone 360 viewer. Mouse wheel or the zoom box changes the field of view.<br>
+      <b>Record</b>: press <kbd>R</kbd> or ● Record. The video plays and every move you make is written to the path. Press again to stop. Re-recording over a stretch replaces only that stretch.<br>
+      <b>Relative to subject</b> (the default): with your hands off, the camera keeps following the subject. Your drag adds a turn on top of that, so a 180° drag swings round to the selfie side while the subject stays the anchor.<br>
+      <b>Fixed to the place</b>: the camera holds a direction in the scene while the subject moves through it.<br>
+      Keys: <kbd>Space</kbd> play or pause, <kbd>R</kbd> record, <kbd>F</kbd> back to the subject, <kbd>←</kbd><kbd>→</kbd> nudge the turn, <kbd>↑</kbd><kbd>↓</kbd> tilt, <kbd>[</kbd><kbd>]</kbd> zoom.<br>
+      When it looks right, press <b>Save to project</b>, then run <code>render</code> for the full-quality video.
+    </div>
+  </div>
+</main>
+<video id="vid" muted playsinline preload="auto" style="display:none"></video>
+<script type="module">
+const DATA = await (await fetch('/api/path'+location.search)).json();
+if(DATA.error){ document.body.textContent='Could not open this shot: '+DATA.error; throw new Error(DATA.error); }
+const D2R = Math.PI/180, R2D = 180/Math.PI, STEP = 0.1;
+const $ = id => document.getElementById(id);
+const vid = $('vid');
+const T0 = DATA.in, T1 = DATA.out, N = Math.round((T1 - T0)/STEP) + 1;
+$('clipInfo').textContent = `${DATA.slug} · shot ${DATA.shot} · ${T0}–${T1} s`;
+$('backLink').href = '/?project='+DATA.slug; $('prevWrap').style.aspectRatio = DATA.aspect; if(DATA.aspect>1) $('prevWrap').style.width='min(520px,92vw)';
+const tanV = f => Math.tan(f*D2R/2)/Math.max(1,DATA.aspect);   // fov is measured across the longer side
+
+// ---------- tracks ----------
+function unwrapDeg(a){const o=[a[0]];for(let i=1;i<a.length;i++){let d=a[i]-o[i-1];d-=360*Math.round(d/360);o.push(o[i-1]+d);}return o;}
+function sampler(keys, field){
+  const ts = keys.map(k=>k.t), vs = field==='yaw'?unwrapDeg(keys.map(k=>k.yaw)):keys.map(k=>k[field]);
+  return t=>{ if(t<=ts[0])return vs[0]; if(t>=ts[ts.length-1])return vs[vs.length-1];
+    let lo=0,hi=ts.length-1; while(hi-lo>1){const m=(lo+hi)>>1; if(ts[m]<=t)lo=m; else hi=m;}
+    const f=(t-ts[lo])/(ts[hi]-ts[lo]); return vs[lo]+(vs[hi]-vs[lo])*f; };
+}
+const folY = sampler(DATA.follow,'yaw'), folP = sampler(DATA.follow,'pitch');
+const subY = folY, subP = folP;
+const ME = {yaw:180, pitch:-8};
+
+// ---------- recorded path (relative offsets to the follow path, or absolute) ----------
+// stored per 0.1 s: rel yaw/pitch offset from the follow camera (NaN = not recorded -> follows the subject), fov
+let path = {dy:new Float64Array(N).fill(NaN), dp:new Float64Array(N).fill(NaN), fov:new Float64Array(N).fill(NaN), src:new Float64Array(N)};
+let undoStack = [];
+function snapshot(){undoStack.push({dy:path.dy.slice(),dp:path.dp.slice(),fov:path.fov.slice(),src:path.src.slice()}); if(undoStack.length>30)undoStack.shift();}
+function load(){try{const s=JSON.parse(localStorage.getItem('campath_'+DATA.label)); if(s&&s.dy.length===N){path={dy:Float64Array.from(s.dy,v=>v===null?NaN:v),dp:Float64Array.from(s.dp,v=>v===null?NaN:v),fov:Float64Array.from(s.fov,v=>v===null?NaN:v),src:s.src?Float64Array.from(s.src):new Float64Array(N)};}}catch(e){}}
+function persist(){try{localStorage.setItem('campath_'+DATA.label,JSON.stringify({dy:[...path.dy].map(v=>isNaN(v)?null:v),dp:[...path.dp].map(v=>isNaN(v)?null:v),fov:[...path.fov].map(v=>isNaN(v)?null:v),src:[...path.src]}));}catch(e){}}
+load();
+if(DATA.current && path.dy.every(isNaN)) DATA.current.slice(0,N).forEach(([y,p,f],i)=>{   // show the spin / path the shot already has
+  const g=DATA.follow[Math.min(i,DATA.follow.length-1)]; if(Math.abs(y-g.yaw)+Math.abs(p-g.pitch)>0.1){ path.dy[i]=y-g.yaw; path.dp[i]=p-g.pitch; path.fov[i]=f; path.src[i]=1; } });
+
+let smoothed = null;
+function rebuildSmooth(){
+  const w = Math.max(0, +$('smooth').value||0), r = Math.round(w/STEP/2);
+  const out = {dy:new Float64Array(N), dp:new Float64Array(N), fov:new Float64Array(N)};
+  for (const k of ['dy','dp','fov']){
+    const src = path[k], def = k==='fov'?NaN:0;
+    const filled = Array.from(src, v=>isNaN(v)?(k==='fov'?null:0):v);
+    if(k==='fov'){ let last=DATA.fov; for(let i=0;i<N;i++){ if(filled[i]===null) filled[i]=last; else last=filled[i]; } }
+    if(k==='dy'){ for(let i=1;i<N;i++){ let d=filled[i]-filled[i-1]; d-=360*Math.round(d/360); filled[i]=filled[i-1]+d; } }
+    for(let i=0;i<N;i++){ let s=0,c=0; for(let j=i-r;j<=i+r;j++){ if(j<0||j>=N)continue; s+=filled[j]; c++; } out[k][i]=(path.src[i]||isNaN(path.dy[i]))?filled[i]:s/c; }
+  }
+  smoothed = out;
+}
+rebuildSmooth();
+const idxOf = t => Math.max(0, Math.min(N-1, Math.round((t-T0)/STEP)));
+function pathAt(t){ const f=(t-T0)/STEP, i=Math.max(0,Math.min(N-2,Math.floor(f))), a=Math.max(0,Math.min(1,f-i));
+  const L=k=>smoothed[k][i]+(smoothed[k][i+1]-smoothed[k][i])*a; return {dy:L('dy'),dp:L('dp'),fov:L('fov')}; }
+
+// ---------- live control ----------
+let mode = 'rel';            // 'rel' = offset from the follow camera; 'abs' = fixed world direction
+let ctrl = {dy:0, dp:0, yaw:0, pitch:0};
+let fov = DATA.fov, dragging = false, recording = false, lastRecIdx = -1;
+function followAt(t){ return {yaw:folY(t), pitch:folP(t)}; }
+function liveAim(t){
+  const f = followAt(t);
+  if (mode==='rel') return {yaw:f.yaw+ctrl.dy, pitch:clampP(f.pitch+ctrl.dp), fov};
+  return {yaw:ctrl.yaw, pitch:clampP(ctrl.pitch), fov};
+}
+const clampP = p => Math.max(-89, Math.min(89, p));
+function setFromAbs(t, yaw, pitch){            // pointer gave an absolute direction
+  const f = followAt(t);
+  if (mode==='rel'){ let d=yaw-f.yaw; d-=360*Math.round(d/360); ctrl.dy=d; ctrl.dp=pitch-f.pitch; }
+  else { ctrl.yaw=yaw; ctrl.pitch=pitch; }
+}
+function currentAim(t, useDraft=true){
+  if (useDraft && draft && !dragging && !recording && t>=draft.t0 && t<=draft.t0+draft.dur) return draftAim(t);
+  if (recording || dragging) return liveAim(t);
+  const i = idxOf(t);
+  if (!isNaN(path.dy[i]) || !vid.paused) { const p = pathAt(t), f = followAt(t); return {yaw:f.yaw+p.dy, pitch:clampP(f.pitch+p.dp), fov:p.fov}; }
+  return liveAim(t);
+}
+function syncCtrlTo(t){ const a = currentAim(t); setFromAbs(t, a.yaw, a.pitch); fov = a.fov; $('fov').value = Math.round(fov); }
+
+// ---------- drawn path (draft) ----------
+let drawMode=false, stroke=null, rawStroke=null, draft=null, previewing=false;
+const wrap = d => d-360*Math.round(d/360);
+function resample(pts, n){            // even spacing along the line
+  const L=[0]; for(let i=1;i<pts.length;i++) L.push(L[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]));
+  const tot=L[L.length-1]||1, out=[]; let j=0;
+  for(let k=0;k<n;k++){ const s=tot*k/(n-1); while(j<pts.length-2&&L[j+1]<s)j++; const seg=(L[j+1]-L[j])||1, f=Math.min(1,(s-L[j])/seg);
+    out.push([pts[j][0]+(pts[j+1][0]-pts[j][0])*f, pts[j][1]+(pts[j+1][1]-pts[j][1])*f]); }
+  return out;
+}
+function rdp(pts, eps){               // keep only the points that carry the shape of the stroke
+  if(pts.length<3) return pts;
+  const [ax,ay]=pts[0], [bx,by]=pts[pts.length-1], L=Math.hypot(bx-ax,by-ay)||1e-9; let dmax=0, k=0;
+  for(let i=1;i<pts.length-1;i++){ const d=L>1e-6?Math.abs((by-ay)*pts[i][0]-(bx-ax)*pts[i][1]+bx*ay-by*ax)/L:Math.hypot(pts[i][0]-ax,pts[i][1]-ay); if(d>dmax){dmax=d;k=i;} }
+  if(dmax<=eps) return [pts[0],pts[pts.length-1]];
+  const a=rdp(pts.slice(0,k+1),eps), b=rdp(pts.slice(k),eps); return a.slice(0,-1).concat(b);
+}
+function chaikin(pts, iters){          // round the corners into one continuous curve, ends kept
+  let p=pts; for(let n=0;n<iters;n++){ const q=[p[0]];
+    for(let i=0;i<p.length-1;i++){ const a=p[i],b=p[i+1]; q.push([.75*a[0]+.25*b[0],.75*a[1]+.25*b[1]],[.25*a[0]+.75*b[0],.25*a[1]+.75*b[1]]); }
+    q.push(p[p.length-1]); p=q; }
+  return p;
+}
+function smoothLine(pts, passes){
+  let p=pts.map(q=>q.slice());
+  for(let k=0;k<passes;k++){ const q=p.map(x=>x.slice()); for(let i=1;i<p.length-1;i++){ q[i][0]=(p[i-1][0]+2*p[i][0]+p[i+1][0])/4; q[i][1]=(p[i-1][1]+2*p[i][1]+p[i+1][1])/4; } p=q; }
+  return p;
+}
+function buildDraft(){
+  if(!rawStroke||rawStroke.length<2){ draft=null; updDraftUI(); return; }
+  const t0=Math.max(T0,Math.min(T1-1,+$('dStart').value||T0)), dur=Math.max(1,Math.min(T1-t0,+$('dDur').value||8));
+  const f0=followAt(t0), f1=followAt(t0+dur);
+  // offsets from the subject (relative) or absolute directions (fixed to the place); yaw unwrapped along the stroke
+  const toC = (y,p) => mode==='rel' ? [y-f0.yaw, p-f0.pitch] : [y, p];
+  const start = currentAim(t0,false);
+  const pts=[toC(start.yaw,start.pitch), ...rawStroke.map(q=>toC(q.yaw,q.pitch))];
+  if($('dReturn').checked) pts.push(mode==='rel'?[0,0]:[f1.yaw,f1.pitch]);
+  pts[0][0]=wrap(pts[0][0]); for(let i=1;i<pts.length;i++) pts[i][0]=pts[i-1][0]+wrap(pts[i][0]-pts[i-1][0]);
+  const eps={gentle:2,smooth:5,extra:10}[$('dSmooth').value]||5;
+  const line=smoothLine(resample(chaikin(rdp(resample(pts,400),eps),5),200),12);
+  draft={t0,dur,mode,line,fov,fov0:start.fov,ease:$('dEase').value};
+  $('dStart').value=+t0.toFixed(1); $('dDur').value=+dur.toFixed(1);
+  updDraftUI();
+}
+function draftAim(t){
+  const u=Math.max(0,Math.min(1,(t-draft.t0)/draft.dur)), s=draft.ease==='linear'?u:ease(u);
+  const x=s*(draft.line.length-1), i=Math.min(draft.line.length-2,Math.floor(x)), a=x-i, L=draft.line;
+  const c0=L[i][0]+(L[i+1][0]-L[i][0])*a, c1=L[i][1]+(L[i+1][1]-L[i][1])*a;
+  const zf=Math.min(1,u/0.3), fv=draft.fov0+(draft.fov-draft.fov0)*zf*zf*(3-2*zf);   // ease the zoom over the first 30 %
+  if(draft.mode==='rel'){ const f=followAt(t); return {yaw:f.yaw+c0, pitch:clampP(f.pitch+c1), fov:fv}; }
+  return {yaw:c0, pitch:clampP(c1), fov:fv};
+}
+function updDraftUI(){
+  for(const id of ['dPreview','dCommit','dDiscard']) $(id).disabled=!draft;
+  $('drawBtn').classList.toggle('on',drawMode); ov.classList.toggle('drawing',drawMode);
+  $('drawBtn').textContent = drawMode ? '✏ Drawing… trace on the globe' : (draft ? '✏ Redraw' : '✏ Draw on globe');
+  if(draft) $('dMsg').textContent = `Path ${draft.t0.toFixed(1)}–${(draft.t0+draft.dur).toFixed(1)} s, ${draft.mode==='rel'?'relative to subject':'fixed to the place'}. Not saved yet.`;
+}
+
+// ---------- WebGL ----------
+const VS = 'attribute vec2 p;varying vec2 uv;void main(){uv=p;gl_Position=vec4(p,0.,1.);}';
+const COMMON = `precision highp float;uniform sampler2D tex;varying vec2 uv;
+vec4 samp(vec3 d){float lon=atan(d.x,d.z);float lat=asin(clamp(d.y,-1.,1.));return texture2D(tex,vec2(lon/6.2831853+.5,.5-lat/3.1415927));}`;
+const FS_PREV = COMMON + `uniform float yaw,pitch,tanv,aspect;
+void main(){float cy=cos(yaw),sy=sin(yaw),cp=cos(pitch),sp=sin(pitch);
+vec3 f=vec3(sy*cp,sp,cy*cp),r=vec3(cy,0.,-sy),u=vec3(-sy*sp,cp,-cy*sp);
+gl_FragColor=samp(normalize(f+uv.x*tanv*aspect*r+uv.y*tanv*u));}`;
+const FS_PLANET = COMMON + `void main(){float rr=length(uv);if(rr>1.){gl_FragColor=vec4(.07,.075,.09,1.);return;}
+float yw=atan(uv.x,uv.y);float pt=(rr*180.-90.)*0.01745329;
+gl_FragColor=samp(vec3(sin(yw)*cos(pt),sin(pt),cos(yw)*cos(pt)));}`;
+function makeGL(canvas, fs){
+  const gl = canvas.getContext('webgl',{preserveDrawingBuffer:false}); if(!gl) throw new Error('no webgl');
+  const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(o));return o;};
+  const pr=gl.createProgram(); gl.attachShader(pr,sh(gl.VERTEX_SHADER,VS)); gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,fs)); gl.linkProgram(pr); gl.useProgram(pr);
+  const b=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,b); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+  const loc=gl.getAttribLocation(pr,'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+  const tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,tex);
+  for (const [k,v] of [[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE],[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D,k,v);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([20,20,24,255]));
+  const U = n => gl.getUniformLocation(pr,n);
+  return {gl, canvas, U,
+    upload(){ gl.bindTexture(gl.TEXTURE_2D,tex); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,vid); },
+    draw(set){ const dpr=devicePixelRatio||1, w=Math.round(canvas.clientWidth*dpr), h=Math.round(canvas.clientHeight*dpr);
+      if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;} gl.viewport(0,0,w,h); set&&set(U,gl); gl.drawArrays(gl.TRIANGLE_STRIP,0,4); }};
+}
+const prev = makeGL($('preview'), FS_PREV), planet = makeGL($('planet'), FS_PLANET);
+let videoOK = true;
+
+// ---------- globe overlay ----------
+const ov = $('planetOv'), oc = ov.getContext('2d');
+function toPlanet(yaw, pitch, R, cx, cy){ const r=(clampP(pitch)+90)/180*R; return [cx+r*Math.sin(yaw*D2R), cy-r*Math.cos(yaw*D2R)]; }
+function fromPlanet(x, y){ const rc=ov.getBoundingClientRect(), R=rc.width/2, px=x-rc.left-R, py=R-(y-rc.top);
+  const r=Math.min(1,Math.hypot(px,py)/R); return {yaw:Math.atan2(px,py)*R2D, pitch:r*180-90}; }
+function frameOutline(a){        // border of the video frame projected to directions
+  const pts=[], tv=tanV(a.fov), asp=DATA.aspect, y=a.yaw*D2R, p=a.pitch*D2R;
+  const cy=Math.cos(y),sy=Math.sin(y),cp=Math.cos(p),sp=Math.sin(p);
+  const f=[sy*cp,sp,cy*cp], r=[cy,0,-sy], u=[-sy*sp,cp,-cy*sp];
+  const edge=[]; for(let i=0;i<=10;i++){const s=-1+i/5; edge.push([s,-1]);} for(let i=1;i<=10;i++)edge.push([1,-1+i/5]);
+  for(let i=1;i<=10;i++)edge.push([1-i/5,1]); for(let i=1;i<10;i++)edge.push([-1,1-i/5]);
+  for(const [sx,syy] of edge){ const d=[0,1,2].map(k=>f[k]+sx*tv*asp*r[k]+syy*tv*u[k]); const n=Math.hypot(...d);
+    pts.push({yaw:Math.atan2(d[0],d[2])*R2D, pitch:Math.asin(d[1]/n)*R2D}); }
+  return pts;
+}
+function drawOverlay(t, aim){
+  const dpr=devicePixelRatio||1, W=Math.round(ov.clientWidth*dpr); if(ov.width!==W){ov.width=W;ov.height=W;}
+  const R=W/2, c=R; oc.clearRect(0,0,W,W);
+  oc.strokeStyle='rgba(255,255,255,.35)'; oc.setLineDash([4*dpr,5*dpr]); oc.lineWidth=dpr; oc.beginPath(); oc.arc(c,c,R/2,0,7); oc.stroke(); oc.setLineDash([]);
+  // subject track (faint) and recorded camera trail
+  oc.lineWidth=2*dpr; oc.strokeStyle='rgba(255,79,139,.45)'; oc.beginPath();
+  for(let i=0;i<N;i+=3){const tt=T0+i*STEP,[x,y]=toPlanet(subY(tt),subP(tt),R,c,c); i?oc.lineTo(x,y):oc.moveTo(x,y);} oc.stroke();
+  oc.strokeStyle='rgba(255,201,74,.7)'; let on=false; oc.beginPath();
+  for(let i=0;i<N;i++){ if(isNaN(path.dy[i])){on=false;continue;} const tt=T0+i*STEP,f=followAt(tt),p=pathAt(tt),[x,y]=toPlanet(f.yaw+p.dy,f.pitch+p.dp,R,c,c); on?oc.lineTo(x,y):oc.moveTo(x,y); on=true; } oc.stroke();
+  // drawn path (draft, dashed, one dot per second) and the stroke being drawn
+  if(draft){ oc.strokeStyle='#38e1c8'; oc.lineWidth=3*dpr; oc.setLineDash([8*dpr,5*dpr]); oc.beginPath();
+    for(let k=0;k<=120;k++){ const a=draftAim(draft.t0+draft.dur*k/120), [x,y]=toPlanet(a.yaw,a.pitch,R,c,c); k?oc.lineTo(x,y):oc.moveTo(x,y);} oc.stroke(); oc.setLineDash([]);
+    oc.fillStyle='#38e1c8'; for(let s=1;s<draft.dur;s++){ const a=draftAim(draft.t0+s),[x,y]=toPlanet(a.yaw,a.pitch,R,c,c); oc.beginPath(); oc.arc(x,y,3*dpr,0,7); oc.fill(); } }
+  if(stroke&&stroke.length>1){ oc.strokeStyle='#38e1c8'; oc.lineWidth=4*dpr; oc.lineCap='round'; oc.beginPath();
+    stroke.forEach((q,i)=>{const [x,y]=toPlanet(q.yaw,q.pitch,R,c,c); i?oc.lineTo(x,y):oc.moveTo(x,y);}); oc.stroke(); }
+  // frame outline
+  const fo=frameOutline(aim); oc.fillStyle='rgba(255,201,74,.18)'; oc.strokeStyle='#ffc94a'; oc.lineWidth=2*dpr; oc.beginPath();
+  fo.forEach((q,i)=>{const [x,y]=toPlanet(q.yaw,q.pitch,R,c,c); i?oc.lineTo(x,y):oc.moveTo(x,y);}); oc.closePath(); oc.fill(); oc.stroke();
+  const dot=(yaw,pitch,col,lab,rad)=>{const [x,y]=toPlanet(yaw,pitch,R,c,c); oc.fillStyle=col; oc.strokeStyle='#000'; oc.lineWidth=2*dpr; oc.beginPath(); oc.arc(x,y,rad*dpr,0,7); oc.fill(); oc.stroke();
+    oc.font=`600 ${12*dpr}px system-ui`; oc.lineWidth=3*dpr; oc.strokeText(lab,x+9*dpr,y-8*dpr); oc.fillText(lab,x+9*dpr,y-8*dpr);};
+  dot(ME.yaw,ME.pitch,'#4fc3ff','Selfie',7); dot(subY(t),subP(t),'#ff4f8b','Subject',7); dot(aim.yaw,aim.pitch,'#ffc94a','Camera',8);
+}
+
+// ---------- timeline ----------
+const tl = $('timeline'), tc = tl.getContext('2d');
+function drawTimeline(t){
+  const dpr=devicePixelRatio||1, W=Math.round(tl.clientWidth*dpr), H=Math.round(tl.clientHeight*dpr); if(tl.width!==W||tl.height!==H){tl.width=W;tl.height=H;}
+  tc.clearRect(0,0,W,H); const X=tt=>(tt-T0)/(T1-T0)*W, Y=d=>H/2-d/200*(H/2-8*dpr);
+  for(let i=0;i<N;i++) if(!isNaN(path.dy[i])){ tc.fillStyle='rgba(255,201,74,.08)'; tc.fillRect(X(T0+i*STEP),0,Math.ceil(W/N)+1,H); }
+  tc.font=`${11*dpr}px system-ui`; tc.fillStyle='#9a9ca3';
+  for(const d of [-180,-90,0,90,180]){ tc.strokeStyle=d?'rgba(255,255,255,.08)':'rgba(255,79,139,.6)'; tc.beginPath(); tc.moveTo(0,Y(d)); tc.lineTo(W,Y(d)); tc.stroke();
+    tc.fillText(d===0?'on subject':(Math.abs(d)===180?'selfie side':(d>0?'+90° right':'−90° left')),4*dpr,Y(d)-3*dpr); }
+  tc.strokeStyle='#ffc94a'; tc.lineWidth=2*dpr; tc.beginPath();
+  let pw=null; for(let i=0;i<N;i++){ let w=smoothed.dy[i]; w-=360*Math.round(w/360); const x=X(T0+i*STEP), y=Y(w); (i&&Math.abs(w-pw)<180)?tc.lineTo(x,y):tc.moveTo(x,y); pw=w;} tc.stroke();
+  for(let s=Math.ceil(T0);s<=T1;s+=2){ tc.fillStyle='#6b6e76'; tc.fillText(s+'s',X(s)+2*dpr,H-4*dpr); }
+  if(draft){ tc.fillStyle='rgba(56,225,200,.10)'; tc.fillRect(X(draft.t0),0,X(draft.t0+draft.dur)-X(draft.t0),H);
+    tc.strokeStyle='#38e1c8'; tc.setLineDash([6*dpr,4*dpr]); tc.lineWidth=2*dpr; tc.beginPath(); let pw2=null;
+    for(let k=0;k<=100;k++){ const tt=draft.t0+draft.dur*k/100, w=wrap(draftAim(tt).yaw-folY(tt)), x=X(tt), y=Y(w); (k&&Math.abs(w-pw2)<180)?tc.lineTo(x,y):tc.moveTo(x,y); pw2=w; }
+    tc.stroke(); tc.setLineDash([]); }
+  tc.fillStyle=recording?'#ff3b30':'#fff'; tc.fillRect(X(t)-dpr,0,2*dpr,H);
+}
+
+// ---------- main loop ----------
+function frame(){
+  let t = vid.currentTime || T0;
+  if (!vid.paused && t >= T1-0.02){ if(recording) stopRec(); vid.currentTime=T0; t=T0; }
+  if (t < T0-0.05) { vid.currentTime = T0; t = T0; }
+  if (previewing && !vid.paused && draft && t > draft.t0+draft.dur+1.2){ previewing=false; pause(); }
+  const aim = currentAim(t);
+  if (recording && !vid.paused){
+    const i = idxOf(t), f = followAt(t);
+    let dy = aim.yaw - f.yaw; dy -= 360*Math.round(dy/360);
+    const from = lastRecIdx<0||lastRecIdx>i ? i : lastRecIdx+1;
+    for(let j=from;j<=i;j++){ path.dy[j]=dy; path.dp[j]=aim.pitch-f.pitch; path.fov[j]=aim.fov; path.src[j]=0; }
+    lastRecIdx = i; rebuildSmooth();
+  }
+  if (videoOK && vid.readyState >= 2){
+    try { prev.upload(); planet.upload(); } catch(e){ videoOK=false; $('loadBanner').style.display='block'; }
+  }
+  prev.draw((U,gl)=>{ gl.uniform1f(U('yaw'),aim.yaw*D2R); gl.uniform1f(U('pitch'),aim.pitch*D2R); gl.uniform1f(U('tanv'),tanV(aim.fov)); gl.uniform1f(U('aspect'),DATA.aspect); });
+  planet.draw();
+  drawOverlay(t, aim); drawTimeline(t);
+  let rel = aim.yaw - folY(t); rel -= 360*Math.round(rel/360);
+  $('readout').textContent = `t ${t.toFixed(1)} s   camera yaw ${aim.yaw.toFixed(0)}°  pitch ${aim.pitch.toFixed(0)}°  fov ${aim.fov.toFixed(0)}°   turned from subject ${rel>=0?'+':''}${rel.toFixed(0)}°   ${(draft&&t>=draft.t0&&t<=draft.t0+draft.dur)?'(drawn path, not saved yet)':(isNaN(path.dy[idxOf(t)])?'(not recorded: follows the subject)':'(recorded)')}`;
+  requestAnimationFrame(frame);
+}
+
+// ---------- controls ----------
+function play(){ if(vid.currentTime<T0||vid.currentTime>=T1-0.05) vid.currentTime=T0; vid.playbackRate=+$('rate').value; vid.play(); $('playBtn').textContent='❚❚ Pause'; }
+function pause(){ vid.pause(); $('playBtn').textContent='▶ Play'; if(recording) stopRec(); }
+function startRec(){ snapshot(); syncCtrlTo(vid.currentTime); recording=true; lastRecIdx=-1; $('recBadge').style.display='block'; $('recBtn').textContent='■ Stop'; if(vid.paused) play(); }
+function stopRec(){ recording=false; $('recBadge').style.display='none'; $('recBtn').textContent='● Record'; persist(); rebuildSmooth(); }
+$('playBtn').onclick=()=>vid.paused?play():pause();
+$('recBtn').onclick=()=>recording?(stopRec(),pause()):startRec();
+$('rate').onchange=()=>vid.playbackRate=+$('rate').value;
+$('fov').oninput=()=>{ fov=Math.max(50,Math.min(150,+$('fov').value||100)); };
+$('smooth').oninput=()=>rebuildSmooth();
+function setMode(m){ const t=vid.currentTime; const a=currentAim(t); mode=m; setFromAbs(t,a.yaw,a.pitch); $('modeRel').classList.toggle('on',m==='rel'); $('modeAbs').classList.toggle('on',m==='abs'); }
+$('modeRel').onclick=()=>{ setMode('rel'); buildDraft(); }; $('modeAbs').onclick=()=>{ setMode('abs'); buildDraft(); };
+function backToSubject(){ const t=vid.currentTime; const f=followAt(t); if(mode==='rel'){ctrl.dy=0;ctrl.dp=0;} else {ctrl.yaw=f.yaw;ctrl.pitch=f.pitch;} }
+$('backSub').onclick=backToSubject;
+
+function beginDrag(){ if(!recording) syncCtrlTo(vid.currentTime); dragging=true; }
+ov.addEventListener('pointerdown',e=>{ ov.setPointerCapture(e.pointerId);
+  if(drawMode){ stroke=[fromPlanet(e.clientX,e.clientY)]; return; }
+  beginDrag(); const d=fromPlanet(e.clientX,e.clientY); setFromAbs(vid.currentTime,d.yaw,d.pitch); });
+ov.addEventListener('pointermove',e=>{
+  if(drawMode&&stroke){ const q=fromPlanet(e.clientX,e.clientY), l=stroke[stroke.length-1]; if(Math.hypot(wrap(q.yaw-l.yaw),q.pitch-l.pitch)>0.8) stroke.push(q); return; }
+  if(!dragging)return; const d=fromPlanet(e.clientX,e.clientY); setFromAbs(vid.currentTime,d.yaw,d.pitch); });
+const pv=$('preview'); let last=null;
+pv.addEventListener('pointerdown',e=>{ pv.setPointerCapture(e.pointerId); beginDrag(); last=[e.clientX,e.clientY]; });
+pv.addEventListener('pointermove',e=>{ if(!dragging||!last)return; const k=fov/pv.clientHeight, dx=e.clientX-last[0], dy=e.clientY-last[1]; last=[e.clientX,e.clientY];
+  if(mode==='rel'){ctrl.dy-=dx*k; ctrl.dp+=dy*k;} else {ctrl.yaw-=dx*k; ctrl.pitch=clampP(ctrl.pitch+dy*k);} });
+const endDrag=()=>{ dragging=false; last=null;
+  if(drawMode&&stroke){ rawStroke=stroke; stroke=null; drawMode=false; buildDraft(); } };
+for(const el of [ov,pv]){ el.addEventListener('pointerup',endDrag); el.addEventListener('pointercancel',endDrag);
+  el.addEventListener('wheel',e=>{ e.preventDefault(); if(!recording&&!dragging) syncCtrlTo(vid.currentTime); fov=Math.max(50,Math.min(150,fov+Math.sign(e.deltaY)*3)); $('fov').value=Math.round(fov); },{passive:false}); }
+
+let scrubbing=false;
+const scrub=e=>{ const r=tl.getBoundingClientRect(); vid.currentTime=T0+Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*(T1-T0); };
+tl.addEventListener('pointerdown',e=>{ tl.setPointerCapture(e.pointerId); scrubbing=true; if(recording) stopRec(); scrub(e); });
+tl.addEventListener('pointermove',e=>{ if(scrubbing) scrub(e); });
+tl.addEventListener('pointerup',()=>{ scrubbing=false; syncCtrlTo(vid.currentTime); });
+
+document.addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT') return;
+  const k=e.key, nud=(a,b)=>{ if(!recording&&!dragging) syncCtrlTo(vid.currentTime); if(mode==='rel'){ctrl.dy+=a;ctrl.dp+=b;} else {ctrl.yaw+=a;ctrl.pitch=clampP(ctrl.pitch+b);} };
+  if(k===' '){e.preventDefault(); vid.paused?play():pause();}
+  else if(k==='r'||k==='R'){ recording?(stopRec(),pause()):startRec(); }
+  else if(k==='f'||k==='F') backToSubject();
+  else if(k==='d'||k==='D') $('drawBtn').click();
+  else if(k==='Escape'){ drawMode=false; stroke=null; updDraftUI(); }
+  else if(k==='ArrowLeft'){e.preventDefault(); nud(-5,0);} else if(k==='ArrowRight'){e.preventDefault(); nud(5,0);}
+  else if(k==='ArrowUp'){e.preventDefault(); nud(0,3);} else if(k==='ArrowDown'){e.preventDefault(); nud(0,-3);}
+  else if(k==='['){ fov=Math.max(50,fov-3); $('fov').value=Math.round(fov);} else if(k===']'){ fov=Math.min(150,fov+3); $('fov').value=Math.round(fov);}
+  else if((e.ctrlKey||e.metaKey)&&k==='z'){ e.preventDefault(); undo(); }
+});
+
+// presets write a relative move starting at the playhead
+const ease = x => x<.5 ? 4*x*x*x : 1-Math.pow(-2*x+2,3)/2;
+document.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>{
+  snapshot(); const t=vid.currentTime, dur=+$('presetDur').value||6, i0=idxOf(t), n=Math.round(dur/STEP), kind=b.dataset.preset;
+  for(let j=0;j<=n&&i0+j<N;j++){ const x=j/n; let dy=0,dp=0;
+    if(kind==='swing'){ dy=180*Math.sin(Math.PI*ease(x)); dp=6*Math.sin(Math.PI*x); }
+    if(kind==='orbitR') dy=360*ease(x);
+    if(kind==='orbitL') dy=-360*ease(x);
+    if(kind==='look') dp=28*Math.sin(Math.PI*ease(x));
+    path.dy[i0+j]=dy; path.dp[i0+j]=dp; path.fov[i0+j]=fov; path.src[i0+j]=1; }
+  rebuildSmooth(); persist(); });
+$('drawBtn').onclick=()=>{ if(recording) stopRec(); pause(); drawMode=!drawMode;
+  if(drawMode && !draft) $('dStart').value=+Math.max(T0,vid.currentTime).toFixed(1);
+  updDraftUI(); };
+$('dHere').onclick=()=>{ $('dStart').value=+vid.currentTime.toFixed(1); buildDraft(); };
+for(const id of ['dStart','dDur','dReturn','dEase','dSmooth']) $(id).addEventListener('change',buildDraft);
+$('dPreview').onclick=()=>{ if(!draft)return; previewing=true; vid.currentTime=Math.max(T0,draft.t0-1); play(); };
+$('dCommit').onclick=()=>{ if(!draft)return; snapshot();
+  for(let i=idxOf(draft.t0); i<=idxOf(draft.t0+draft.dur); i++){ const tt=T0+i*STEP, a=draftAim(tt), f=followAt(tt);
+    path.dy[i]=wrap(a.yaw-f.yaw); path.dp[i]=a.pitch-f.pitch; path.fov[i]=a.fov; path.src[i]=1; }
+  const t0=draft.t0, d=draft.dur; draft=null; rawStroke=null; rebuildSmooth(); persist(); updDraftUI();
+  $('dMsg').textContent=`Recorded ${t0.toFixed(1)}–${(t0+d).toFixed(1)} s. Draw the next stretch, or Save when done.`; };
+$('dDiscard').onclick=()=>{ draft=null; rawStroke=null; updDraftUI(); $('dMsg').textContent=''; };
+function undo(){ const s=undoStack.pop(); if(!s)return; path=s; rebuildSmooth(); persist(); }
+$('undoBtn').onclick=undo;
+$('clearRange').onclick=()=>{ if(!confirm('Clear the whole recorded path? (Undo can bring it back.)'))return; snapshot(); path.dy.fill(NaN); path.dp.fill(NaN); path.fov.fill(NaN); path.src.fill(0); rebuildSmooth(); persist(); };
+
+function exportJSON(){
+  const samples=[]; for(let i=0;i<N;i++){ const t=T0+i*STEP, f=followAt(t);
+    samples.push({t:+t.toFixed(2), yaw:+(f.yaw+smoothed.dy[i]).toFixed(2), pitch:+clampP(f.pitch+smoothed.dp[i]).toFixed(2), fov:+smoothed.fov[i].toFixed(1),
+      turn_from_subject:+(smoothed.dy[i]-360*Math.round(smoothed.dy[i]/360)).toFixed(1), recorded:!isNaN(path.dy[i])}); }
+  return JSON.stringify({clip:DATA.clip, in:T0, out:T1, coords:'AimLater levelled equirect (stab 1.5 s): yaw 0 = front lens, + = right; pitch + = up; fov across the longer side',
+    smoothing_s:+$('smooth').value, made:new Date().toISOString(), samples}, null, 1);
+}
+$('saveBtn').onclick=async()=>{ if(draft&&!confirm('The drawn path is not recorded yet. Save without it?')) return;
+  const r=await (await fetch('/api/path',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project:DATA.slug,shot:DATA.shot,samples:JSON.parse(exportJSON()).samples})})).json();
+  $('saveMsg').textContent=r.ok?'Saved to the project.':'Save failed: '+r.error; };
+$('exportBtn').onclick=()=>{ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([exportJSON()],{type:'application/json'})); a.download=`camera_path_${DATA.label}.json`; a.click(); $('saveMsg').textContent='Saved to your Downloads folder.'; };
+$('copyBtn').onclick=async()=>{ try{ await navigator.clipboard.writeText(exportJSON()); $('saveMsg').textContent='Copied.'; }catch(e){ $('saveMsg').textContent='Copy blocked; use Download.'; } };
+
+// ---------- video ----------
+$('pickBtn').onclick=()=>$('filePick').click();
+$('filePick').onchange=e=>{ const f=e.target.files[0]; if(!f)return; vid.src=URL.createObjectURL(f); videoOK=true; $('loadBanner').style.display='none'; };
+vid.addEventListener('error',()=>{ $('loadBanner').style.display='block'; });
+vid.src = DATA.video;
+vid.addEventListener('loadedmetadata',()=>{ vid.currentTime=T0; syncCtrlTo(T0); },{once:true});
+fov = DATA.fov; $('fov').value = fov;
+$('dStart').value=+(T0+(T1-T0)*0.25).toFixed(1); $('dDur').value=+Math.max(1,(T1-T0)*0.5).toFixed(1);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

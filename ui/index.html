@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>AimLater review</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#14161a;--panel:#1d2026;--line:#2e333c;--fg:#e8eaee;--dim:#9aa3b2;--acc:#4da3ff;--ok:#3ecf8e;--bad:#ff6b6b;--warn:#ffc857}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.4 system-ui,Segoe UI,sans-serif}
+header{display:flex;gap:12px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:16px;margin:0}select,input,textarea,button{font:inherit;color:var(--fg);background:#262a32;border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+button{cursor:pointer}button:hover{border-color:var(--acc)}button.pri{background:var(--acc);color:#04121f;border-color:var(--acc);font-weight:600}
+button.ok{background:var(--ok);color:#04150d;border-color:var(--ok)}button.bad{background:#3a2226;border-color:var(--bad);color:#ffd0d0}button.on{outline:2px solid var(--warn)}
+main{display:grid;grid-template-columns:260px minmax(0,1fr) 320px;gap:10px;padding:10px;align-items:start}
+@media(max-width:1100px){main{grid-template-columns:1fr}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px}
+.shot{border:1px solid var(--line);border-radius:6px;padding:7px;margin-bottom:6px;cursor:pointer}.shot.sel{border-color:var(--acc);background:#22303f}
+.shot small{color:var(--dim);display:block}.chip{display:inline-block;border-radius:10px;padding:0 7px;font-size:11px;margin-right:4px;border:1px solid var(--line)}
+.chip.todo{color:var(--warn);border-color:var(--warn)}.chip.approve{color:var(--ok);border-color:var(--ok)}.chip.reject{color:var(--bad);border-color:var(--bad)}
+#stage{position:relative;width:100%;background:#000;border-radius:8px;overflow:hidden}#gl{display:block;margin:auto;max-width:100%;max-height:72vh;cursor:grab}#gl.pick{cursor:crosshair}
+#hud{position:absolute;left:8px;top:6px;font-size:12px;color:#fff;text-shadow:0 0 3px #000;pointer-events:none}
+#tl{position:relative;height:34px;background:#0e1013;border:1px solid var(--line);border-radius:6px;margin-top:8px;cursor:pointer}
+#tl .rng{position:absolute;top:0;bottom:0;background:#28415c}#tl .key{position:absolute;top:4px;width:8px;height:8px;margin-left:-4px;background:var(--warn);transform:rotate(45deg)}
+#tl .ph{position:absolute;top:0;bottom:0;width:2px;background:#fff}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px}.row label{color:var(--dim);font-size:12px}
+input[type=number]{width:76px}input[type=range]{flex:1;padding:0}textarea{width:100%;min-height:54px}
+h3{margin:4px 0 6px;font-size:13px;color:var(--dim);text-transform:uppercase;letter-spacing:.04em}
+.ask{background:#2b2616;border:1px solid var(--warn);border-radius:6px;padding:7px;margin:6px 0}
+#ov{width:100%;border-radius:6px;margin-top:8px;cursor:crosshair;display:block}
+table{width:100%;border-collapse:collapse;font-size:12px}td{padding:2px 4px;border-bottom:1px solid var(--line)}td.x{cursor:pointer;color:var(--bad)}tr.cur td{background:#22303f}
+#msg{color:var(--warn);font-size:12px;min-height:16px}kbd{background:#333;border-radius:3px;padding:0 4px;font-size:11px}
+</style></head><body>
+<header><h1>AimLater</h1><select id="proj"></select><span id="status" class="chip"></span><span id="brief" style="color:var(--dim);flex:1"></span>
+<button id="vdraft" hidden>Watch draft reel</button><button id="vfinal" hidden>Watch final reel</button><span id="save" style="color:var(--dim);font-size:12px"></span></header>
+<main>
+<div class="panel"><h3>From the agent</h3><div id="amsg" style="white-space:pre-wrap;margin-bottom:8px"></div><h3>Shots (in reel order)</h3><div id="shots"></div>
+<h3 style="margin-top:12px">Your message to the agent</h3><textarea id="umsg" placeholder="Anything to change? Music, order, pacing..."></textarea>
+<div class="row"><button class="pri" id="done" style="flex:1">Done - hand back to agent</button></div><div id="msg"></div></div>
+<div><div id="stage"><canvas id="gl" width="1280" height="720"></canvas><div id="hud"></div></div>
+<div id="tl"><div class="rng" id="rng"></div><div id="keys"></div><div class="ph" id="ph"></div></div>
+<div class="row"><button id="play">Play (Space)</button><button id="bin">Set IN here (I)</button><button id="bout">Set OUT here (O)</button>
+<button id="bkey">Keyframe here (K)</button><button id="btrack">Track subject (T)</button><label><input type="checkbox" id="loop" checked> loop shot</label>
+<label><input type="checkbox" id="follow" checked> follow keyframes</label><span id="time" style="margin-left:auto;color:var(--dim)"></span></div>
+<canvas id="ov" width="960" height="480"></canvas>
+<div style="color:var(--dim);font-size:12px;margin-top:4px">Drag the picture to aim the camera, scroll to zoom. Click the 360 strip to jump the camera there. <kbd>&larr;</kbd><kbd>&rarr;</kbd> step 1 s, <kbd>,</kbd><kbd>.</kbd> step 1 frame.</div></div>
+<div class="panel" id="side"></div>
+</main>
+<video id="v" playsinline preload="auto" style="display:none"></video>
+<script>
+const $=s=>document.querySelector(s),D2R=Math.PI/180;
+let P=null,cur=null,cam={yaw:0,pitch:0,roll:0,fov:95},free=false,pick=false,saveT=null,dirty=false;
+const v=$('#v'),cv=$('#gl'),gl=cv.getContext('webgl',{preserveDrawingBuffer:true});
+// ---------- camera path (same maths as aimlater/campath.py)
+function normKeys(keys){const k=keys.map(x=>({yaw:0,pitch:0,roll:0,fov:95,...x})).sort((a,b)=>a.t-b.t);
+  for(let i=1;i<k.length;i++){while(k[i].yaw-k[i-1].yaw>180)k[i].yaw-=360;while(k[i].yaw-k[i-1].yaw<-180)k[i].yaw+=360}return k}
+function sample(keys,t){const k=normKeys(keys);if(!k.length)return{yaw:0,pitch:0,roll:0,fov:95};if(k.length==1)return{...k[0]};
+  let i=0;while(i<k.length-2&&t>=k[i+1].t)i++;const a=k[i],b=k[i+1],h=Math.max(b.t-a.t,1e-6),s=Math.min(1,Math.max(0,(t-a.t)/h)),o={};
+  for(const n of['yaw','pitch','roll','fov']){const m=j=>(j<=0||j>=k.length-1)?0:(k[j+1][n]-k[j-1][n])/Math.max(k[j+1].t-k[j-1].t,1e-6);
+    o[n]=(2*s**3-3*s**2+1)*a[n]+(s**3-2*s**2+s)*h*m(i)+(-2*s**3+3*s**2)*b[n]+(s**3-s**2)*h*m(i+1)}
+  o.fov=Math.min(150,Math.max(20,o.fov));o.pitch=Math.min(89.9,Math.max(-89.9,o.pitch));return o}
+// ---------- view maths (same as aimlater/geom.py view_matrix)
+function mul(A,B){const C=[];for(let i=0;i<3;i++)for(let j=0;j<3;j++)C[i*3+j]=A[i*3]*B[j]+A[i*3+1]*B[3+j]+A[i*3+2]*B[6+j];return C}
+function viewM(c){const y=c.yaw*D2R,p=-c.pitch*D2R,r=-(c.roll||0)*D2R,cy=Math.cos(y),sy=Math.sin(y),cp=Math.cos(p),sp=Math.sin(p),cr=Math.cos(r),sr=Math.sin(r);
+  return mul(mul([cy,0,sy,0,1,0,-sy,0,cy],[1,0,0,0,cp,-sp,0,sp,cp]),[cr,-sr,0,sr,cr,0,0,0,1])}
+function focal(){return Math.max(cv.width,cv.height)/2/Math.tan(cam.fov*D2R/2)}
+function pixToDir(px,py){const f=focal(),V=viewM(cam),d=[(px-cv.width/2)/f,(cv.height/2-py)/f,1];
+  const w=[V[0]*d[0]+V[1]*d[1]+V[2]*d[2],V[3]*d[0]+V[4]*d[1]+V[5]*d[2],V[6]*d[0]+V[7]*d[1]+V[8]*d[2]],n=Math.hypot(...w);
+  return{yaw:Math.atan2(w[0],w[2])/D2R,pitch:Math.asin(w[1]/n)/D2R}}
+// ---------- WebGL
+const VS='attribute vec2 a;varying vec2 uv;void main(){uv=a*.5+.5;gl_Position=vec4(a,0.,1.);}';
+const FS=`precision highp float;varying vec2 uv;uniform sampler2D tex;uniform mat3 V;uniform float f;uniform vec2 res;uniform float flatv;uniform vec2 fit;
+void main(){if(flatv>.5){vec2 q=(uv-.5)/fit+.5;if(q.x<0.||q.x>1.||q.y<0.||q.y>1.){gl_FragColor=vec4(0.,0.,0.,1.);return;}gl_FragColor=texture2D(tex,vec2(q.x,1.-q.y));return;}
+vec2 p=(uv-.5)*res;vec3 d=normalize(V*vec3(p.x/f,p.y/f,1.));float lon=atan(d.x,d.z),lat=asin(clamp(d.y,-1.,1.));
+gl_FragColor=texture2D(tex,vec2(lon/6.28318530718+.5,.5-lat/3.14159265359));}`;
+function sh(t,s){const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(o));return o}
+const pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,VS));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(pr);gl.useProgram(pr);
+gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+const al=gl.getAttribLocation(pr,'a');gl.enableVertexAttribArray(al);gl.vertexAttribPointer(al,2,gl.FLOAT,false,0,0);
+const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);for(const[k,val]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,val);
+const U=n=>gl.getUniformLocation(pr,n);
+function draw(){if(!cur)return;const flat=cur.kind!=='360';
+  if(v.readyState>=2){try{gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,v)}catch(e){}}
+  const V=viewM(cam);gl.viewport(0,0,cv.width,cv.height);gl.uniformMatrix3fv(U('V'),false,[V[0],V[3],V[6],V[1],V[4],V[7],V[2],V[5],V[8]]);
+  gl.uniform1f(U('f'),focal());gl.uniform2f(U('res'),cv.width,cv.height);gl.uniform1f(U('flatv'),flat?1:0);
+  const va=(v.videoWidth||16)/(v.videoHeight||9),ca=cv.width/cv.height;gl.uniform2f(U('fit'),va<ca?va/ca:1,va<ca?1:ca/va);
+  gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+  const o=$('#ov'),c=o.getContext('2d');o.style.display=flat?'none':'block';
+  if(!flat&&v.readyState>=2){c.drawImage(v,0,0,o.width,o.height);const x=((cam.yaw/360+.5)%1+1)%1*o.width,y=(.5-cam.pitch/180)*o.height,hw=cam.fov/360*o.width/2,hh=hw*cv.height/cv.width;
+    c.strokeStyle='#ffc857';c.lineWidth=2;c.strokeRect(x-hw,y-hh,hw*2,hh*2);c.beginPath();c.arc(x,y,4,0,7);c.stroke()}}
+// ---------- project io
+async function api(u,body){const r=await fetch(u,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});return r.json()}
+function touch(){dirty=true;$('#save').textContent='unsaved...';clearTimeout(saveT);saveT=setTimeout(save,500);renderSide();renderShots();renderTL()}
+async function save(){if(!P||!dirty)return;dirty=false;const r=await api('/api/project',P);
+  if(r.ok){P.updated=r.updated;$('#save').textContent='saved '+new Date().toLocaleTimeString()}else{$('#save').textContent='SAVE FAILED: '+(r.detail||r.error)}}
+async function loadProject(slug){P=await api('/api/project?slug='+encodeURIComponent(slug));cur=null;
+  $('#brief').textContent=P.brief;$('#status').textContent=P.status;$('#amsg').textContent=P.agent_message||'(no message)';$('#umsg').value=P.user_message||'';
+  cv.height=Math.round(cv.width*P.output.height/P.output.width);$('#vdraft').hidden=!P._outputs.draft;$('#vfinal').hidden=!P._outputs.final;renderShots();if(P.shots.length)select(P.shots[0].id);else{renderSide()}}
+function shotState(s){return s.decision||'todo'}
+function renderShots(){const el=$('#shots');el.innerHTML='';P.shots.forEach((s,i)=>{const d=document.createElement('div');d.className='shot'+(cur&&cur.id==s.id?' sel':'');
+  d.innerHTML=`<b>${s.id}</b> <span class="chip ${shotState(s)}">${shotState(s)}</span><span class="chip">${s.action}</span>
+  <span style="float:right"><button data-m="-1" title="earlier">&uarr;</button> <button data-m="1" title="later">&darr;</button></span>
+  <small>${esc(s.clip.replace('VID_',''))} &middot; ${s.in.toFixed(1)}-${s.out.toFixed(1)}s (${((s.out-s.in)/(s.speed||1)).toFixed(1)}s)</small><small>${esc(s.why||'')}</small>`;
+  d.onclick=e=>{const m=e.target.dataset.m;if(m){const j=i+ +m;if(j>=0&&j<P.shots.length){[P.shots[i],P.shots[j]]=[P.shots[j],P.shots[i]];touch()}e.stopPropagation();return}select(s.id)};el.appendChild(d)})}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function select(id){cur=P.shots.find(s=>s.id==id);free=false;if(!P._proxies[cur.clip]){$('#hud').textContent='No proxy for this clip yet - ask the agent to run "prepare".'}
+  const src='/media/proxy/'+cur.clip+'.mp4';if(!v.src.endsWith(src)){v.src=src}v.onloadedmetadata=()=>{v.currentTime=cur.in;renderTL()};if(v.readyState>=1)v.currentTime=cur.in;
+  cam=sample(cur.keyframes,cur.in);renderShots();renderSide();renderTL()}
+function renderSide(){const el=$('#side');if(!cur){el.innerHTML='<i>No shot selected</i>';return}const s=cur;
+  el.innerHTML=`<h3>${s.id} &middot; what the agent needs</h3><div>${esc(s.why||'')}</div>
+  <div class="ask"><b>${({approve:'Approve or reject this shot',aim:'Aim the camera (drag the picture), then approve',track:'Pick the subject to follow: press "Track subject" then click on it',trim:'Adjust IN / OUT, then approve'})[s.action]||s.action}</b>${s.ask?'<br>'+esc(s.ask):''}</div>
+  <div class="row"><button class="ok" id="ap">Approve</button><button class="bad" id="rj">Reject</button><span class="chip ${shotState(s)}">${shotState(s)}</span></div>
+  <h3 style="margin-top:12px">Trim</h3><div class="row"><label>in</label><input type="number" step="0.1" id="fin" value="${s.in}"><label>out</label><input type="number" step="0.1" id="fout" value="${s.out}">
+  <label>speed</label><input type="number" step="0.25" min="0.25" max="8" id="fsp" value="${s.speed||1}" style="width:60px"><label><input type="checkbox" id="fmute" ${s.mute?'checked':''}> mute</label></div>
+  ${s.kind==='360'?`<h3 style="margin-top:12px">Camera</h3><div class="row"><label>zoom (fov)</label><input type="range" id="ffov" min="30" max="140" value="${cam.fov}"><span id="fovv">${cam.fov.toFixed(0)}&deg;</span></div>
+  <div class="row"><label>tilt (roll)</label><input type="range" id="froll" min="-45" max="45" value="${cam.roll||0}"><span id="rollv">${(cam.roll||0).toFixed(0)}&deg;</span></div>
+  <div class="row"><label>subject size for tracking</label><input type="number" id="fsize" value="14" style="width:60px">&deg;</div>
+  <h3 style="margin-top:12px">Keyframes (${s.keyframes.length})</h3><div style="max-height:220px;overflow:auto"><table>${normKeys(s.keyframes).map((k,i)=>`<tr data-t="${k.t}"><td>${k.t.toFixed(2)}s</td><td>yaw ${k.yaw.toFixed(0)}</td><td>pitch ${k.pitch.toFixed(0)}</td><td>fov ${k.fov.toFixed(0)}</td><td class="x" data-i="${i}">&times;</td></tr>`).join('')}</table></div>
+  <div class="row"><button id="clr">Clear keyframes after playhead</button><button id="bpath">Draw the camera path on a globe</button></div>`:'<div class="row" style="color:var(--dim)">Flat (already framed) clip: trim and approve only.</div>'}
+  <h3 style="margin-top:12px">Note for the agent</h3><textarea id="fnote">${esc(s.user_note||'')}</textarea>`;
+  $('#ap').onclick=()=>{s.decision='approve';touch();next()};$('#rj').onclick=()=>{s.decision='reject';touch();next()};
+  $('#fin').onchange=e=>{s.in=+e.target.value;touch()};$('#fout').onchange=e=>{s.out=+e.target.value;touch()};$('#fsp').onchange=e=>{s.speed=+e.target.value||1;touch()};
+  $('#fmute').onchange=e=>{s.mute=e.target.checked;touch()};$('#fnote').onchange=e=>{s.user_note=e.target.value;dirty=true;save()};
+  if(s.kind==='360'){$('#ffov').oninput=e=>{cam.fov=+e.target.value;$('#fovv').textContent=cam.fov.toFixed(0)+'°';aimChanged(true)};
+   $('#froll').oninput=e=>{cam.roll=+e.target.value;$('#rollv').textContent=cam.roll.toFixed(0)+'°';aimChanged(true)};
+   el.querySelectorAll('tr[data-t]').forEach(tr=>tr.onclick=e=>{if(e.target.classList.contains('x')){const k=normKeys(s.keyframes);k.splice(+e.target.dataset.i,1);s.keyframes=k.length?k:[{t:s.in,...cam}];touch()}else{v.currentTime=+tr.dataset.t;free=false}});
+   $('#bpath').onclick=async()=>{await save();location.href='/path?project='+P.slug+'&shot='+s.id};
+   $('#clr').onclick=()=>{const t=v.currentTime;const k=s.keyframes.filter(x=>x.t<=t+1e-3);s.keyframes=k.length?k:[{t:s.in,yaw:cam.yaw,pitch:cam.pitch,roll:cam.roll||0,fov:cam.fov}];touch()}}}
+function next(){const i=P.shots.indexOf(cur);const n=P.shots.slice(i+1).find(s=>!s.decision);if(n)select(n.id)}
+function renderTL(){if(!cur||!v.duration)return;const d=v.duration;$('#rng').style.left=cur.in/d*100+'%';$('#rng').style.width=(cur.out-cur.in)/d*100+'%';
+  $('#keys').innerHTML=cur.keyframes.map(k=>`<div class="key" style="left:${k.t/d*100}%"></div>`).join('')}
+// ---------- aiming / keyframes
+function aimChanged(light){if(!cur||cur.kind!=='360')return;if(cur.keyframes.length<=1){cur.keyframes=[{t:cur.keyframes[0]?cur.keyframes[0].t:cur.in,yaw:cam.yaw,pitch:cam.pitch,roll:cam.roll||0,fov:cam.fov}];free=false;dirty=true;clearTimeout(saveT);saveT=setTimeout(save,500);$('#save').textContent='unsaved...';if(!light)renderSide()}
+  else{free=true}}
+function addKey(){if(!cur||cur.kind!=='360')return;const t=+v.currentTime.toFixed(2);const k=cur.keyframes.filter(x=>Math.abs(x.t-t)>0.08);k.push({t,yaw:cam.yaw,pitch:cam.pitch,roll:cam.roll||0,fov:cam.fov});cur.keyframes=normKeys(k);free=false;touch()}
+async function trackAt(px,py){const a=pixToDir(px,py),t0=+v.currentTime.toFixed(2);v.pause();$('#msg').textContent='Tracking subject...';
+  const r=await api('/api/track',{clip:cur.clip,t0,t1:cur.out,yaw:a.yaw,pitch:a.pitch,size:+($('#fsize')||{value:14}).value});
+  if(r.error){$('#msg').textContent='Tracking failed: '+r.error;return}
+  const keep=cur.keyframes.filter(k=>k.t<t0-1e-3);cur.keyframes=normKeys(keep.concat(r.keys.map(k=>({t:k.t,yaw:k.yaw,pitch:k.pitch,roll:cam.roll||0,fov:cam.fov}))));free=false;
+  $('#msg').textContent=r.lost_at?`Lost the subject at ${r.lost_at}s - go to that time, press Track subject and click it again.`:`Tracked to the end of the shot (${r.keys.length} keyframes). Play to check.`;
+  if(r.lost_at)v.currentTime=Math.max(t0,r.lost_at-1);touch()}
+let drag=null;
+cv.onmousedown=e=>{if(!cur||cur.kind!=='360')return;const r=cv.getBoundingClientRect(),sx=cv.width/r.width,px=(e.clientX-r.left)*sx,py=(e.clientY-r.top)*sx;
+  if(pick){pick=false;cv.classList.remove('pick');$('#btrack').classList.remove('on');trackAt(px,py);return}drag={x:e.clientX,y:e.clientY,yaw:cam.yaw,pitch:cam.pitch,sx}};
+window.onmousemove=e=>{if(!drag)return;const k=cam.fov/cv.width*drag.sx;cam.yaw=drag.yaw-(e.clientX-drag.x)*k;cam.pitch=Math.max(-89,Math.min(89,drag.pitch+(e.clientY-drag.y)*k));free=cur.keyframes.length>1};
+window.onmouseup=()=>{if(drag){drag=null;aimChanged()}};
+cv.onwheel=e=>{if(!cur||cur.kind!=='360')return;e.preventDefault();cam.fov=Math.max(30,Math.min(140,cam.fov+Math.sign(e.deltaY)*4));aimChanged();renderSide()};
+$('#ov').onclick=e=>{const r=e.target.getBoundingClientRect();cam.yaw=((e.clientX-r.left)/r.width-.5)*360;cam.pitch=(.5-(e.clientY-r.top)/r.height)*180;aimChanged()};
+$('#tl').onclick=e=>{const r=e.currentTarget.getBoundingClientRect();v.currentTime=(e.clientX-r.left)/r.width*v.duration;free=false};
+function toggle(){if(v.paused){if(cur&&(v.currentTime<cur.in-0.05||v.currentTime>=cur.out-0.05))v.currentTime=cur.in;free=false;v.play()}else v.pause()}
+$('#play').onclick=toggle;$('#bin').onclick=()=>{cur.in=+v.currentTime.toFixed(2);if(cur.keyframes.length==1)cur.keyframes[0].t=cur.in;touch()};$('#bout').onclick=()=>{cur.out=+v.currentTime.toFixed(2);touch()};
+$('#bkey').onclick=addKey;$('#btrack').onclick=()=>{if(!cur||cur.kind!=='360')return;pick=!pick;cv.classList.toggle('pick',pick);$('#btrack').classList.toggle('on',pick);$('#msg').textContent=pick?'Now click on the person/thing to follow.':''};
+$('#done').onclick=async()=>{P.user_message=$('#umsg').value;P.status='user_done';dirty=true;await save();$('#status').textContent=P.status;const left=P.shots.filter(s=>!s.decision).length;
+  $('#msg').textContent='Handed back. Tell the agent "review is done"'+(left?` (${left} shots were left undecided - they will be kept).`:'.')};
+$('#umsg').onchange=e=>{P.user_message=e.target.value;dirty=true;save()};
+$('#vdraft').onclick=()=>window.open('/media/draft/'+P.slug+'.mp4');$('#vfinal').onclick=()=>window.open('/media/final/'+P.slug+'.mp4');
+window.onkeydown=e=>{if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;const k=e.key.toLowerCase();
+  if(k==' '){e.preventDefault();toggle()}else if(k=='i')$('#bin').click();else if(k=='o')$('#bout').click();else if(k=='k')addKey();else if(k=='t')$('#btrack').click();
+  else if(k=='arrowleft')v.currentTime-=1;else if(k=='arrowright')v.currentTime+=1;else if(k==',')v.currentTime-=1/30;else if(k=='.')v.currentTime+=1/30};
+function tick(){if(cur){const t=v.currentTime;if(!v.paused&&$('#loop').checked&&t>=cur.out){v.currentTime=cur.in}
+  if(cur.kind==='360'&&!free&&!drag&&$('#follow').checked){const c=sample(cur.keyframes,t);cam=c}
+  if(v.duration)$('#ph').style.left=t/v.duration*100+'%';$('#time').textContent=t.toFixed(2)+'s / '+(v.duration||0).toFixed(1)+'s';
+  $('#hud').textContent=cur.kind==='360'?`yaw ${cam.yaw.toFixed(0)}  pitch ${cam.pitch.toFixed(0)}  fov ${cam.fov.toFixed(0)}${free?'   (free look - press K to store a keyframe here)':''}`:'';draw()}
+  requestAnimationFrame(tick)}
+(async()=>{const list=await api('/api/projects'),sel=$('#proj');sel.innerHTML=list.map(p=>`<option value="${p.slug}">${p.slug} (${p.status})</option>`).join('');
+  const want=new URLSearchParams(location.search).get('project');if(want)sel.value=want;sel.onchange=()=>{history.replaceState(0,'','?project='+sel.value);loadProject(sel.value)};
+  if(sel.value)await loadProject(sel.value);tick()})();
+window.onbeforeunload=()=>{if(dirty)save()};
+</script></body></html>

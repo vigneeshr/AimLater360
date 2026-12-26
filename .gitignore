@@ -1,0 +1,21 @@
+# Never commit footage, renders, projects or catalogues: they are personal.
+*.insv
+*.lrv
+*.insp
+*.mp4
+*.mov
+*.jpg
+*.jpeg
+*.json
+*.npz
+[Cc]amera*/
+DCIM/
+Working/
+classification/
+library/
+demo-library/
+.env
+__pycache__/
+*.pyc
+.venv/
+.claude/settings*.json
